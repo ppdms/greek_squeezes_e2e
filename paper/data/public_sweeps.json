@@ -1,0 +1,9 @@
+{
+  "description": "SHA-256 of the fold assignment (squeeze to fold ID) and each archived grouped_robust grouped_open{30,45,60} score matrix (squeeze to grid point to [errors1, chars1, errors2, chars2]). Canonical compact JSON with sorted keys, as in config.digest. These identify the inputs, not just the published totals.",
+  "fold_assignment": "969deb5240353e9451440df9c71b559658512f8b2361983b817bc7116a2d3f5f",
+  "scores": {
+    "0.30": "2ded9d681852d95d63dba736cf158d1061abca956ccf13274d5301dd5547842d",
+    "0.45": "732bb06435bbd867983c8d977d7d4d8dd4b021bfc547fe6eadf3c088b71ccd97",
+    "0.60": "188d4db150a1b0e1a0cc0f994197a5d933c6df6ce6973898d5770dacbe8803c5"
+  }
+}

@@ -1,0 +1,1406 @@
+% Reading Greek Squeezes with Page Networks -- arXiv draft.
+% Builds with pdfLaTeX (Overleaf default; arXiv-compatible). Bibliography: references.bib (natbib, numeric).
+% Numbers: paper/data/trogs26_score.json and the revised public run; figures: paper/figs/* and paper/diagram/*.
+\documentclass{article}
+\usepackage{textcomp}
+\usepackage{arxiv}
+\raggedbottom
+\fussy
+\renewcommand{\headeright}{}
+\renewcommand{\undertitle}{}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtt}  % typewriter face made for Times: letter codes, transcripts, file names, URLs
+\usepackage[artemisia]{textgreek}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs,array}
+\usepackage[font=small,labelfont=bf,singlelinecheck=false]{caption}
+\captionsetup[table]{position=top,skip=5pt}  % table captions go above their tables, as in the template
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage{placeins}
+\usepackage{float}
+\usepackage[protrusion=false]{microtype}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{xurl}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\hypersetup{pdftitle={Reading Greek Squeezes with Page Networks},pdfauthor={Vassilis Papadimas, Paraskevi Platanou, John Pavlopoulos, Aaron Hershkowitz, Nicholas R. Howe}}
+
+\title{Reading Greek Squeezes with Page Networks}
+
+\author{
+\begin{tabular}{c}
+\textbf{Vassilis Papadimas}\textsuperscript{1}
+\qquad
+\textbf{Paraskevi Platanou}\textsuperscript{1}
+\qquad
+\textbf{John Pavlopoulos}\textsuperscript{1}
+\\[7pt]
+\textbf{Aaron Hershkowitz}\textsuperscript{2}
+\qquad
+\textbf{Nicholas R. Howe}\textsuperscript{3}
+\\[14pt]
+\small\textsuperscript{1} Athens University of Economics and Business, Athens, Greece
+\\[4pt]
+\small\textsuperscript{2} Institute for Advanced Study, Princeton, NJ, USA
+\\[4pt]
+\small\textsuperscript{3} Smith College, Northampton, MA, USA
+\end{tabular}
+}
+
+\date{}
+
+\setlist{itemsep=2pt,topsep=3pt,parsep=0pt}
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\bottomfraction}{0.7}
+\renewcommand{\textfraction}{0.12}
+\renewcommand{\floatpagefraction}{0.8}
+\clubpenalty=10000
+\widowpenalty=10000
+\setlength{\emergencystretch}{2em}
+
+\definecolor{subcol}{HTML}{C0392B}
+\definecolor{delcol}{HTML}{8E44AD}
+\definecolor{inscol}{HTML}{D35400}
+\newcommand{\cer}{\mbox{CER}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\Rone}{R1}
+\newcommand{\Rtwo}{R2}
+\newcommand{\none}{\textit{none}}
+\newcommand{\fitwidth}[1]{\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{#1}}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent Paper squeezes preserve impressions of inscribed stones, and large collections of them are now being
+digitised. On a squeeze, however, a letter is not ink but relief: it is visible only as shading under raking light,
+next to folds, tears, carved ornament and the grain of the paper. We present a system that reads Greek squeezes from
+the two scans of the Text Recognition of Greek Squeezes (TROGS) collection, which are lit from directions roughly at right angles. The system registers
+the two scans through their mixed second derivatives, which a shading model predicts to agree across lighting directions
+and which correlate with a median of 0.69 on the public squeezes, and fuses their
+shading into a relit three-channel image. An oriented letter detector keeps every plausible proposal. A \emph{page
+network}, a transformer that reads each proposal together with its neighbours, decides whether a box is a
+letter and which letter it is. The organisers' procedure groups the letters into rows, and a beam decoder ranks readings of each row with character
+language models built from the public transcripts and from openly licensed Greek text that we decontaminate
+against every evaluated inscription; a vote over five detector chains gives the final transcript. With each squeeze,
+and every squeeze related to it, held out from its own models and from the choice of the decoder's weights, the system
+reaches a character error rate (CER) of 9.75\% on the 224 public squeezes. On the 50 test squeezes of the TROGS-26 competition, in a post-competition evaluation with the organisers' scorer, it reaches a Core CER, counted on the letters annotated as confident, of 9.17\%; the best competition entry, scored on the same
+squeezes and annotations, reached 13.2\%. Linguistic decoding reduces character errors
+by 26.6\% relative to decoding without a language model, but introduces 786 harmful reference-character changes, 71.6\% of which are deletions.\end{abstract}
+
+% =====================================================================================================================
+\section{Introduction}
+\label{sec:intro}
+A squeeze is made by pressing damp paper against the inscribed surface of a stone and letting it dry: the paper keeps an impression of
+the carving. For more than a century epigraphers have made squeezes to study inscriptions away from the stone, and
+some squeezes are now the only surviving record of inscriptions that have since been lost or
+destroyed~\citep{howe2025squeezes}. The squeeze collection of the Institute
+for Advanced Study (IAS) alone holds about 30,000 squeezes of Greek and Latin inscriptions~\citep{ias2020squeezes}, and is being scanned by
+the Krateros project~\citep{krateros}. Reading these scans automatically would give models that restore, date and place inscriptions
+a machine transcription of each squeeze as input. Such a transcription records only the letters visible on the
+squeeze; restoring and interpreting the text, and checking the reading, remain the epigraphist's work. Pythia and Ithaca take a transcription as input~\citep{assael2019pythia,
+assael2022ithaca}; Aeneas~\citep{assael2025aeneas} also takes one, with an image of the inscription as an additional input for geographical attribution.
+
+Squeezes are hard to read for a machine. They carry no ink; a letter is a surface--relief feature whose appearance depends on the
+light. Under raking light a stroke across the light casts a strong shadow, while a stroke along it can almost
+disappear. A dark pixel is therefore evidence about the slope of the surface, not about writing. The same light
+also reveals the grain of the paper, folds, tears, breaks in the stone, carved ornament and modern paper labels
+(Figure~\ref{fig:teaser}). The Text Recognition of Greek Squeezes (TROGS) data~\citep{howe2025squeezes,howe2025data} provide two scans of every squeeze,
+lit from directions about a right angle apart.
+Howe et al.~\citep{howe2025squeezes} established the first benchmark on this material, with a best character error
+rate (CER) of about 13\%, and the TROGS-26 competition~\citep{howe2026trogs} at the 2026 International Conference on
+Document Analysis and Recognition (ICDAR) added a test set of 50 previously unpublished squeezes, on which the best of
+seven entries reached a Core CER of 13.2\%; Core CER counts errors against the letters annotated as confident
+(Section~\ref{sec:dataset}). We evaluate our system on that test set after the competition, with the same training
+data, annotations and scorer. We call this a \emph{post-competition evaluation}: the system was built after the test
+images were released, outside the competition's rule that development stop when they become available
+(Section~\ref{sec:protocol}).
+
+We approach the task as reading letters in context rather than reading whole lines at once. Rows on a squeeze can be
+broken, bent or interrupted by ornament, and marks need not be letters; the winning TROGS-26 entry also read
+characters individually, using line detection only to correct orientation~\citep{howe2026trogs}. A reader of a squeeze
+must answer two different questions about every mark: \emph{is this a letter?} and \emph{which letter is it?} A crop
+in isolation often answers neither. The size of the mark, its alignment with a row, a second detection on the same
+stroke and the letters around it all matter. Our system therefore (i)~aligns the two scans and fuses their shading
+into one consistent picture of the relief; (ii)~proposes letters generously, since a letter that is never proposed
+can never be read; (iii)~reads every proposal with a transformer over its neighbourhood on the page, which
+decides together whether a box is a letter and which letter it is, whereas three TROGS-26 entries, the winning one
+among them, keep the boxes their detector keeps and name each box on its own, with the detector's own classes or a
+ResNet-18 classifier~\citep{howe2026trogs}; (iv)~turns these decisions into rows of
+text with a beam decoder and character language models; and (v)~votes over the transcripts of five independently
+trained detectors.
+
+Our contributions are:
+\begin{itemize}
+\item \textbf{Registering and reading with two orthogonally lit scans.} The two scans of a squeeze are lit from
+directions about a right angle apart, and the squeeze is handled between them, so they do not align. We register
+them automatically, without annotated letter correspondences, through their mixed second derivatives, which, unlike
+brightness, describe the same surface property under both lights, and read one relief fused from both, re-rendered under three fixed virtual lights (Sections~\ref{sec:registration}--\ref{sec:relief}).
+Earlier two-view work on
+squeezes took the transformation between the scans as known~\citep{barmpoutis2010squeezes} or fitted it to annotated
+letters~\citep{howe2025squeezes}, and the TROGS-26 entries that used both scans voted between per-view transcripts or
+averaged the logits of boxes paired by proximity~\citep{howe2026trogs}.
+\item \textbf{Deciding together what is a letter and which letter it is.} The page network, a transformer over detected letter boxes with geometric pair biases, reads every proposal in the context of its neighbours and makes
+both decisions at once. It is trained on detector
+output rather than clean crops, so that it sees in training the
+duplicates, fragments and ornament it must reject (Sections~\ref{sec:pagenet}--\ref{sec:training}).
+\end{itemize}
+A beam decoder keeps the page network's alternatives and ranks complete readings with character models of the public
+transcripts and of openly licensed Greek; the character models choose only among letters the page network proposes.
+The external text is filtered against every evaluated inscription before any counting or training
+(Section~\ref{sec:external}). Out of fold on the 224 public squeezes, each fold read with decoder weights chosen on
+the other four, the system, reading each squeeze with one chain, reaches a CER of 9.75\%; the folds keep related squeezes, such as copies and fragments of one
+inscription, together (Section~\ref{sec:folds}). On the TROGS-26 test
+set, in the post-competition evaluation, it reaches a Core CER of 9.17\% with a vote over five chains, against 13.2\% for the winning entry.
+Section~\ref{sec:results} analyses where errors arise.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/teaser.jpg}
+\caption{\textbf{Letters, folds and ornament under changing light.} Public squeeze IG\_II2\_1973a, the
+\emph{running squeeze} of later figures. (a, b)~The two scans. (c)~The fused relief under three fixed virtual
+lights, one per colour channel. (d)~All 544 candidate boxes, coloured by the reader's probability of keeping them as
+letters (blue high, red low). The wreaths attract many boxes but few accepted letters. This squeeze was held out
+from its reader's training; its CER of 4.72\% is lower than the 9.75\% over all public squeezes (Section~\ref{sec:results}).}
+\label{fig:teaser}
+\end{figure}
+
+We also examine the effect of linguistic decoding on individual letter readings, distinguishing beneficial from harmful interventions. This analysis relates confusion patterns to the morphological similarity of Greek letterforms and highlights the potential tension
+between linguistic coherence and the preservation of epigraphic evidence.
+% =====================================================================================================================
+\section{Related work}
+\label{sec:related}
+
+\paragraph{Machine learning for ancient epigraphy.}
+Pythia~\citep{assael2019pythia} restores missing
+characters in Greek inscriptions; Ithaca~\citep{assael2022ithaca} restores, dates and places them; and
+Aeneas~\citep{assael2025aeneas} retrieves parallels and restores gaps of unknown length, using images of the
+inscription as an additional input for geographical attribution. Pythia and Ithaca are trained on the Greek
+inscriptions of the Packard Humanities Institute (PHI)~\citep{phi}, Aeneas on Latin inscriptions; Sommerschield et al.~\citep{sommerschield2023survey} survey the wider
+field. Zottin et al.~\citep{zottin2026gaps} detect and classify glyphs in inscription images with a YOLO (You Only Look
+Once) detector, bound the length of each lacuna by the letter spacing, and generate and rank restorations of it with
+character $n$-gram statistics. Our task lies upstream of restoration: we transcribe what
+is visible and do not restore what is lost. The pipelines also differ in two ways. Their detector names each glyph on its own; ours only
+proposes boxes, and the page network decides whether each is a letter, and which, from the box together with its
+neighbours (Section~\ref{sec:pagenet}). Their $n$-gram statistics generate letters for the gaps; our language models
+only rank the alternatives the page network proposes, so the decoder generates no character outside the detected
+proposals, although the letter it chooses for a proposal can still be wrong. Because the same corpora that train
+restoration models can hold editions of the very inscriptions we evaluate on, we also remove those inscriptions
+from our external text before training (Section~\ref{sec:external}).
+
+\paragraph{Text recognition for Greek documents.}
+Recognition of historical Greek has been studied on manuscripts, papyri, printed editions and inscriptions.
+Across these media, letterforms change with period and hand, some letters look alike, annotated examples are few,
+and parts of the text are damaged or lost.
+Platanou et al.~\citep{platanou2022htr} built a dataset of Greek manuscripts organised by century and showed that
+handwritten text recognition errors depend on the period of the script. The ICDAR 2023 competition on Greek
+papyri~\citep{seuret2023papyri} set two character-level tasks, detecting each letter and recognising it, without
+reading order; strong entries combined YOLO detectors with separate classifiers that name each cropped letter on its
+own~\citep{turnbull2024papyri}. The page network names each proposal from its crop together with the neighbouring
+proposals, and decides at the same time whether it is a letter at all (Section~\ref{sec:pagenet}). Pavlopoulos et al.~\citep{
+pavlopoulos2026letterforms} learn representations of Greek letterforms that hold across periods, with a contrastive
+loss weighted by estimated similarities between letter classes and an augmentation that imitates lacunae, to cope
+with alike letters, scarce examples and damage. Squeezes raise the same three problems. Alike letters, such as
+\textAlpha{} and \textLambda{} or \textTheta{} and \textOmikron{}, are among the reader's most frequent confusions
+(Figure~\ref{fig:confusion}), so our system keeps several alternatives for each proposal and lets the neighbouring
+letters and the language models choose among them. With 224 annotated squeezes, the crop encoder starts from weights
+pretrained on general images, and the reader is trained on detector output, so it sees in training the partial and
+damaged letters it must read or reject. Bessarion~\citep{
+sfikas2024bessarion} provides inscription detection and text recognition benchmarks for medieval Greek donative inscriptions,
+and the Patrologia Graeca corpus~\citep{vidalgorene2026pg} addresses noisy printed polytonic Greek. Squeezes
+add two problems of their own. They carry no ink, so a letter shows only as relief under raking light; we
+therefore read a relief fused from both scans. The same light also shows the grain of the paper, folds, tears and
+carved ornament, which the page network learns to reject as non-letters. For
+squeezes, Howe et al.~\citep{howe2025squeezes} compared complementary strategies and found that a combination of
+scene text recognition with line-based recognition worked best, at a CER of about 13\%; their methods that use
+both scans align them with an affine map fitted to the annotated letters, and leave registration from the images to
+future work. The TROGS-26
+competition~\citep{howe2026trogs} received seven entries. They ranged from YOLO~\citep{redmon2016yolo} character detection with
+a separate classifier such as a ResNet-18~\citep{he2016resnet} to whole-line recognition (DBNet~\citep{liao2020dbnet} or
+PP-OCRv5~\citep{cui2025paddleocr} detection with recognisers trained with connectionist temporal
+classification~\citep{graves2006ctc}), end-to-end text spotting with a transformer
+(DNTextSpotter~\citep{qiao2024dntextspotter}) and reading of detected crops in short sequences with a
+vision-language model (Qwen3-VL~\citep{bai2025qwen3vl}). The winning entry combined DBNet line detection, used to correct
+the text orientation, with YOLO oriented-box detection and classification of characters, at a Core CER of 13.2\%.
+Two entries used both scans, by voting between per-view transcripts or by averaging the logits of spatially paired
+boxes. Our system was not an entry; we report a post-competition evaluation on the released test
+set~\citep{trogs26data}.
+
+\paragraph{Imaging relief.}
+Recovering the shape of a surface from images taken under different lights is the subject of photometric
+stereo~\citep{woodham1980photometric}. For a matte surface seen by a fixed camera, three images under known lights
+determine the surface normals; two determine each normal only up to two possibilities, which the integrability of the
+surface usually resolves~\citep{onn1990integrability,queau2017twoimage}. Reflectance transformation imaging and
+polynomial texture maps~\citep{malzbender2001ptm} fit, from tens of images under lights whose directions are known
+or measured, a model that lets a viewer relight the surface interactively; Gotsikas et al.~\citep{gotsikas2025ektypon}
+built a dome for such imaging of squeezes. Inscriptions are also recorded in 3D, with structured light or structure
+from motion~\citep{papadaki2015inscriptions}, and Tomasella et al.~\citep{tomasella2024inscriptions} turn such models
+into images with a neutral background and highlighted characters, so that pretrained OCR models
+can read them. The Krateros project found reflectance transformation imaging difficult to
+apply efficiently to a collection as large and varied as its squeezes, and instead scans each squeeze twice, the
+second time after a quarter turn~\citep{krateros}.
+Barmpoutis et al.~\citep{barmpoutis2010squeezes} recover the surface slopes of a squeeze from such a pair, with the
+light directions measured on the scanner, and integrate them into a height map that can be rendered under virtual
+lights. From a hand-marked first letter they segment it into boxes of single letters, label each letter by its nearest
+average shape (atlas), built from letters first grouped by hand, and compare letterforms by clustering. Their two
+scans are registered by construction, since the squeeze lies in a fixed corner of the scanner and is turned by a
+right angle.
+The Krateros scans are not: the squeeze is handled between them, so the two images neither align nor have exactly the
+same size~\citep{howe2025squeezes}, and the fixed camera that two-image photometric stereo and Barmpoutis et al.\
+assume is missing. We register the two scans from the images themselves, without annotated letter correspondences,
+through a quantity that both lights measure, the mixed second derivative of the surface
+(Section~\ref{sec:registration}). We then combine their slope estimates where they agree and re-render the slopes
+under fixed virtual lights for the recogniser, without integrating them into a height map.
+
+\paragraph{Context in detection and recognition.}
+Text recognisers use context in two ways. Most read a word or a line with an internal language model, as
+autoregressive decoders and PARSeq~\citep{bautista2022parseq} do, or with a separate bidirectional language model that
+corrects the visual prediction iteratively, as ABINet~\citep{fang2021abinet} does. Others combine the visual model's
+probabilities with an external character $n$-gram model during decoding, as in handwritten text
+recognition~\citep{tarride2024ngram}, or add the weighted log-probabilities of a separate language model in beam
+search (shallow fusion~\citep{gulcehre2015monolingual}). Both read a word or line image in order. On a squeeze the
+positions themselves are uncertain: the detector proposes more boxes than there are letters. Relation networks~\citep{hu2018relation} showed that attention among detected objects, with a bias computed from
+their relative geometry, improves recognition and removes duplicate detections. The page network applies the same
+idea to letters: each box attends to its neighbours with a bias learned from their relative position, size, overlap and detection
+confidence (Section~\ref{sec:pagenet}), and learns
+to reject duplicates and non-letters as a class of its own. Its crop encoder is a DINOv3 vision
+transformer (ViT)~\citep{simeoni2025dinov3,dosovitskiy2021vit} with register tokens~\citep{darcet2024registers}. We chose it because it is pretrained without labels, on 1.7
+billion images, for strong local features, which suits small crops of worn strokes when only about 62,000 letters are
+annotated; we did not compare it with other encoder families. Our
+decoder belongs to the second family: in a beam search over the proposed letters, which may skip a proposal, it
+combines the page network's probabilities with prediction by partial matching (PPM)~\citep{cleary1984ppm,moffat1990ppm}
+and a small neural character model, with weights chosen out of fold (Section~\ref{sec:decoder}); ROVER (Recognizer
+Output Voting Error Reduction)~\citep{fiscus1997rover} then combines the outputs of the five chains. Our
+decontamination of external text by long $n$-gram overlap follows the practice of removing benchmark text from
+language-model training data~\citep{brown2020gpt3}.
+
+\paragraph{What is established, adapted and new.}
+Most of our components are established: oriented-box detection, a self-supervised image encoder, isotonic
+calibration, attention biased by box geometry, character language models combined with visual probabilities in a beam
+search, ROVER, and decontamination by long $n$-gram overlap. Two are adapted to squeezes: the relief is rendered from
+the two scans' slopes under fixed virtual lights instead of being reconstructed, and the attention runs over all letter
+proposals of a page, with a class for proposals that should emit no letter. Two are new: the registration of two
+scans lit about a right angle apart that do not align, from the images alone and without annotated letter
+correspondences (Section~\ref{sec:registration}), and a reader that decides for every proposal, from its neighbours,
+both whether it is a letter and which letter it is (Section~\ref{sec:pagenet}). The open problems they address are
+that earlier work on the two scans assumed them aligned or aligned them with annotations, and that detect-then-classify
+systems decide what is a letter before, and apart from, deciding which letter it is.
+
+% =====================================================================================================================
+\section{Dataset}
+\label{sec:dataset}
+
+\subsection{The TROGS squeezes}
+TROGS draws on the IAS squeeze collection~\citep{krateros,howe2025squeezes}.
+The squeezes come from museums and archaeological sites across the eastern Mediterranean and record laws, honorific
+decrees, contracts, epitaphs, dedications and verse. Each squeeze is scanned twice at 300 dpi under raking light, the
+second time after a quarter turn; we call the two images \Rone{} and \Rtwo{} after the dataset's \code{Rotation1} and
+\code{Rotation2} files. Public squeezes are named after their edition in \emph{Inscriptiones Graecae}
+II\textsuperscript{2} (\code{IG\_II2\_*}), their Athenian Agora inventory number (\code{Agora\_I\_*}) or their Krateros
+scan (\code{IAS*}). Names give a first view of the material (Table~\ref{tab:subsets}). Squeezes named after
+IG~II\textsuperscript{2} are Attic and belong primarily to the period from 403/2 BCE onwards; its first part holds decrees and laws, its second records
+of magistrates and catalogues such as inventories, accounts and lists of names, and its third dedications and
+honorary inscriptions. The public squeezes were chosen in three tranches: stoichedon decrees of Athens and Attica of
+the fourth century BCE; accounts and lists of Athens and Attica from the fourth century BCE to the third century CE;
+and a set more varied in place and style, including squeezes from central and northern Greece, the islands and the
+Peloponnese~\citep{howe2025squeezes}. The organisers drew the test squeezes from many places, periods and
+genres~\citep{howe2026trogs}. The data give no date, place or type for each squeeze, so a finer breakdown would need
+their editions. The Krateros scans are the hardest test squeezes (Core CER 12.34\%), while on the public squeezes the records and catalogues of part II are (12.54\%; Table~\ref{tab:subsets}).
+
+Table~\ref{tab:data} summarises the data. The 224 public squeezes~\citep{howe2025data} are split by the organisers
+into 181 training, 22 validation and 21 internal-test squeezes. Both views of every squeeze are annotated: each letter has a box and a transcription, and rows are given in
+reading order. Letters that the annotators could not read are written \code{*} and have no box. In the text format
+that the scorer reads, the public files carry no further mark of confidence; the test files add a confident or
+uncertain flag for every letter and view. Sixteen training squeezes, marked \code{Merged} in their names, were larger than the
+scanner bed and are stitched from several scans~\citep{krateros}, whose seams can distort the image locally. They
+are markedly harder than the rest (Section~\ref{sec:results}), and we report results with and without them.
+The TROGS-26 test set adds 50 squeezes that had not been made public before the competition~\citep{howe2026trogs};
+their images and annotations were released with the organisers' version-2 evaluation code~\citep{trogs26data}. Their
+Core annotation follows criteria similar to those of the training data: a letter is confident where enough of it is
+preserved, in at least one view, to identify it. A second, more expansive annotation, drawn from the PHI editions, adds letters that are
+largely missing or barely visible on the squeeze but that the editors read from traces and context~\citep{howe2026trogs}.
+
+\begin{table}[t]
+\centering\small
+\caption{\textbf{The data.} Every squeeze has two scans, \Rone{} and \Rtwo{}, annotated separately. Reference
+characters are the characters the scorer counts, row boundaries included, summed over both views: every boxed letter
+for the public squeezes, the confident (Core) letters for the test squeezes.}
+\label{tab:data}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Set & Squeezes & Images & Reference characters \\
+\midrule
+Public: training & 181 & 362 & 113{,}239 \\
+Public: validation & 22 & 44 & 8{,}666 \\
+Public: internal test & 21 & 42 & 9{,}568 \\
+Public: total & 224 & 448 & 131{,}473 \\
+\quad of which \code{Merged} & 16 & 32 & 34{,}845 \\
+TROGS-26 test & 50 & 100 & 15{,}862 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{\textbf{Squeezes by the source of their names.} The three parts of IG~II\textsuperscript{2} (numbers
+1--1369, 1370--2788 and 2789--5219), the Athenian Agora inventory and the Krateros scans. Test names are the
+organisers' file names. The last two rows give the error rate of each kind: out of fold for the public squeezes, Core CER for the test squeezes.}
+\label{tab:subsets}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{IG~II\textsuperscript{2}} & & & \\
+\cmidrule(lr){2-4}
+Set & I & II & III & Agora & Krateros & Total \\
+\midrule
+Public: training & 78 & 83 & 0 & 2 & 18 & 181 \\
+Public: validation & 8 & 11 & 0 & 0 & 3 & 22 \\
+Public: internal test & 8 & 10 & 0 & 0 & 3 & 21 \\
+Public: total & 94 & 104 & 0 & 2 & 24 & 224 \\
+TROGS-26 test & 0 & 20 & 5 & 0 & 25 & 50 \\
+\midrule
+CER, public out of fold & 7.61\% & 12.54\% & & 5.89\% & 8.45\% & 9.75\% \\
+Core CER, TROGS-26 test & & 6.80\% & 4.18\% & & 12.34\% & 9.17\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Transcription alphabet.}
+The transcripts contain one line per inscribed row, without accents, translation or restored text; the scorer ignores word spaces and the marks of unreadable letters (\code{*}).
+The dataset writes each Greek capital as one Latin letter:
+\begin{center}\setlength{\tabcolsep}{3.2pt}\small
+\begin{tabular}{@{}*{24}{c}@{}}
+\textAlpha&\textBeta&\textGamma&\textDelta&\textEpsilon&\textZeta&\textEta&\textTheta&\textIota&\textKappa&
+\textLambda&\textMu&\textNu&\textXi&\textOmikron&\textPi&\textRho&\textSigma&\textTau&\textUpsilon&\textPhi&
+\textChi&\textPsi&\textOmega\\
+\code{A}&\code{B}&\code{G}&\code{D}&\code{E}&\code{Z}&\code{H}&\code{Q}&\code{I}&\code{K}&\code{L}&\code{M}&
+\code{N}&\code{X}&\code{O}&\code{P}&\code{R}&\code{S}&\code{T}&\code{Y}&\code{F}&\code{C}&\code{U}&\code{W}
+\end{tabular}
+\end{center}
+Three signs, \code{\&}, \code{:} and \code{)}, complete the 27 output symbols; \code{:} marks an interpunct. We write
+transcripts in this alphabet, as the dataset and its scorer do, and use Greek where letter shapes matter.
+
+\paragraph{Evaluation measures.}
+The organisers' version-2 scorer~\citep{trogs26data} compares one output transcript per squeeze with the annotation
+of each view and counts insertions, deletions and substitutions, including those of row-boundary characters, so
+that split and merged rows cost too. \emph{Core} CER counts errors against the confident letters; rows without
+confident letters are omitted. \emph{All} CER counts them against every annotated letter. \emph{Opt} CER lets
+uncertain letters be omitted at no cost, and an uncertain letter read correctly joins the reference count. The
+competition report calls the last two measures \emph{Stretch} and \emph{Flex}~\citep{howe2026trogs}. Core CER, which
+ranked the competition, is our main measure on the test set. The public annotation files mark no letter as uncertain,
+so the scorer counts every boxed public letter, and Core, All and Opt coincide on the public squeezes; we report that
+figure as the CER. We sum errors and reference characters over both views and over all
+squeezes, rather than averaging per-squeeze rates.
+
+\subsection{Folds and related squeezes}
+\label{sec:folds}
+Every public result in this paper is out of fold. The detectors use five folds of the 181 training squeezes. The
+readers, the public language model and the neural fine-tuning use five folds of all 224 public squeezes, of sizes
+45, 45, 45, 45 and 44; each contains the corresponding detector fold plus seven to nine validation and internal-test
+squeezes. A public squeeze is thus read by a detector that did not train on it, and by readers and language models
+that exclude its whole fold. Validation and internal-test squeezes are held out from every detector. The page networks of a fold are trained on the boxes that the other folds' detectors found, and those detectors trained on that fold's squeezes among others; no image, annotation or text of the fold enters this training, but the fold can still shape it through the detectors.
+
+Some public squeezes are related: copies of one squeeze, fragments of one inscription, or squeezes whose transcripts
+match the same edition. Grouping squeezes that share an IG number, or an edition identified through PHI, gives 22
+groups of two or more, with 54 squeezes. The folds keep each group whole, so no squeeze is read by models trained on
+a related squeeze. One test squeeze,
+\code{IAS\_27131}, shares its edition (IG~II\textsuperscript{2}~682) with a public squeeze, \code{IAS33147}: they are different fragments of one inscription with no eight-letter sequence in common, but the readers and language models of the test run were trained on the public one.
+
+\subsection{External Greek text}
+\label{sec:external}
+Beyond the 62,246 letters of the public row transcripts (227 more than the annotated letters, because the organisers' first row procedure lists some letters twice; building the rows with their second procedure would add 10 public and 2 test errors), the character models learn from 178.1 million letters of
+openly licensed Greek: literary texts from Perseus~\citep{perseus} and First1KGreek~\citep{first1k}, documentary
+papyri from the Duke Databank of Documentary Papyri (DDbDP)~\citep{ddbdp}, and the EpiDoc inscription corpora
+I.Sicily~\citep{isicily}, Inscriptions of Aphrodisias (IAph2007)~\citep{iaph2007} and Ancient Inscriptions of the
+Northern Black Sea (IOSPE)~\citep{iospe}, under Creative Commons CC BY or CC BY-SA licences. All text is normalised to the 27-symbol
+alphabet.
+
+\paragraph{Decontamination.}
+External text can contain the inscriptions we evaluate on, as an edition in an epigraphic corpus or a quotation in
+a literary text. Before any counting or training, we therefore filter it against the transcripts of all 274
+annotated squeezes, the 224 public and the 50 test squeezes, using every annotated letter of both views. This is
+the one use of the test annotations in this work: they decide which external text is removed. A 15-letter sequence of a squeeze counts as rare if at most 10 external documents contain it. Documents that hold many rare
+sequences of a squeeze are removed whole; elsewhere every occurrence of a rare sequence is cut out, so that formulae, titles and common names,
+which recur in more documents, stay. Appendix~\ref{app:recipe} gives the rule, the documents
+removed and how its thresholds were set.
+
+
+
+% =====================================================================================================================
+\section{Methodology}
+\label{sec:method}
+
+\subsection{Overview}
+Figures~\ref{fig:overview} and~\ref{fig:overview2} follow one squeeze through the system. The two scans are aligned,
+and their shadows, which are two estimates of surface slope, are rendered under fixed lights. A \emph{detector}
+draws a rotated box around each possible letter and keeps its uncertain proposals. Each box becomes a \emph{token}:
+an image crop together with its position, shape and detection scores. Two \emph{page networks}, which together form
+the \emph{reader}, assign every token probabilities over the 27 symbols and \none{}, the decision that the box should
+not contribute a letter. The \emph{decoder} groups likely letters into rows and chooses their text with character
+language models. On a new squeeze, five separately trained detectors give five versions of this process, which we
+call \emph{chains}; they share the same page networks and language models, and their transcripts are combined by a
+vote. In the public evaluation, each squeeze is read once, by the chain of its own fold, whose detector, page
+networks and language models were all trained without that fold (Section~\ref{sec:folds}).
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=0.96\textwidth]{figs/overview_front.pdf}
+\caption{\textbf{From scans to letter crops.} Public squeeze IG\_II2\_493\_Copy1. The enlargements show the
+different strokes visible under each light. Alignment brings them into correspondence, detection locates possible
+letters, and relighting combines their evidence into the colour crop read by the page network.
+Figure~\ref{fig:overview2} continues from here.}
+\label{fig:overview}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=0.96\textwidth]{figs/overview_back.pdf}
+\caption{\textbf{From letter crops to a transcript.} Stages 5--6 use public squeeze IG\_II2\_493\_Copy1, whose
+reference is shown beneath the system's letters; orange, underlined, marks an extra output letter. Stage~7 shows the
+actual outputs of the five chains on a row of a test squeeze, chosen to show a tie and a gap vote. Each column is one aligned position; red marks disagreement with
+the vote and dashes are gaps, which emit no letter. The pivot is the transcript closest to the other four in total
+edit distance (Section~\ref{sec:rover}).}
+\label{fig:overview2}
+\end{figure}
+
+\subsection{Registering the two scans}
+\label{sec:registration}
+\paragraph{Why brightness cannot be matched.}
+For a locally matte surface with height $h(x,y)$, lit from azimuth $\phi$ at a low elevation $\theta$, the brightness
+relative to the surrounding paper is approximately
+\begin{equation}
+ s=\frac{I}{I_{\mathrm{paper}}}-1\approx-\cot\theta\,(\cos\phi\,h_x+\sin\phi\,h_y),
+ \label{eq:shading}
+\end{equation}
+where $I_{\mathrm{paper}}$ is a smooth estimate of the local paper brightness, which removes broad illumination
+changes. A scan thus measures a directional derivative of height, and the two scans are not two views of the same
+brightness pattern: changing the light changes which strokes are bright or dark. In TROGS one light runs
+approximately along $x$ and the other along $y$; we identify which is which from directional gradient energy. Up to
+scale and sign, the two relative shadings $s_x$ and $s_y$ estimate $h_x$ and $h_y$. Differentiating each across its
+light gives
+\begin{equation}
+ \partial_y s_x\ \propto\ h_{xy}\ \propto\ \partial_x s_y,
+ \label{eq:mixed}
+\end{equation}
+two images of the same mixed second derivative of the surface. Their magnitudes can guide alignment even where
+different letters are visible in the two views. Shadows, glossy paper and errors in the lighting direction violate
+Eq.~\eqref{eq:shading}, so we check local agreement rather than trust the model. Over the 224 public squeezes, the
+two mixed-derivative images have a median correlation of 0.69 with the system's registration (interquartile range
+0.60--0.74), and 0.68 when the scans are instead aligned through their annotated letters, in both cases after the
+tilewise correction of Section~\ref{sec:relief}.
+
+\paragraph{Global then local alignment.}
+A coarse detector pass on each view estimates the letter scale and gives a first map from matched letter centres,
+which may include a global transformation, separate fits across stitched scans and a smooth thin-plate
+spline~\citep{bookstein1989}. Letters visible in one view may be missing in the other, so centre matching alone can
+accept a wrong correspondence. A second route registers the mixed-derivative images: phase correlation searches
+quarter turns and small angular offsets, and enhanced correlation coefficient alignment~\citep{evangelidis2008} fits
+Euclidean and then affine maps. Three local levels refine the map tile by tile, each with smaller displacements
+(Table~\ref{tab:recipe}). Text is nearly periodic, so a tile's strongest correlation peak can be a shift by a
+letter or a row. Each tile therefore offers staying put and its four strongest peaks, and the shifts of all tiles are
+chosen together by min-sum belief propagation over the tile grid: a shift costs the negative correlation it gives,
+plus a penalty for differing from the neighbouring tiles' shifts, so a lone tile cannot follow an alias while a part
+of a stitched scan can move as a whole. The tiles whose chosen shift correlates at least 0.2 are fitted with a thin-plate spline, smoothed until it preserves
+orientation. The centre-based map is refined with the two finer levels. The median tile correlation of the
+mixed-derivative images then selects the best of the three maps; no annotation is used in this choice. All boxes
+and crops are expressed in \Rone{} coordinates, and \Rtwo{} is warped onto \Rone{}.
+
+Annotated letter correspondences, which the system never sees, measure the result independently
+(Figure~\ref{fig:registration}). The number of public squeezes with at least 98\% of their letter correspondences
+within a quarter of a letter height rises from 174 with the centre-based map to 195 with the selected map, while the
+median residual stays at about 0.06 letter heights (0.063 and 0.065).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/registration.jpg}
+\caption{\textbf{Correcting a local alignment error.} Public squeeze IG\_II2\_1\_Copy2\_Merged, a stitched scan, where the two maps disagree most.
+(a)~Alignment from detected letter centres. (b)~Alignment selected from image agreement; the boxes stay fixed in
+\Rone{} coordinates. Over this squeeze the share of annotated letter pairs within a quarter letter height rises from
+40\% to 85\%. (c)~Cumulative distributions of the median alignment error over the public set. The
+annotation-fitted curve is a reference only; those correspondences are not available to the system.}
+\label{fig:registration}
+\end{figure}
+
+\subsection{Fusing and relighting the relief}
+\label{sec:relief}
+After registration, each shading is normalised by its root mean square over the paper. The mixed derivatives fix
+the relative sign of the two shadings and drive a final tilewise correction of the residual alignment. Their local
+correlation $\rho$ decides how much to trust the second view:
+\begin{equation}
+ \alpha=\operatorname{clip}\!\left(\frac{\rho-0.1}{0.2},0,1\right),\qquad
+ (g_x,g_y)=(\hat s_x,\ \sigma\alpha\hat s_y),
+ \label{eq:gradient}
+\end{equation}
+when \Rone{} is the $x$-lit view (the attenuated component is exchanged when it is $y$-lit), where $\sigma$ is the
+relative sign. Where the scans show different paper or cannot be aligned, the representation falls back to the
+slope measured in \Rone{}: this avoids mixing unrelated strokes at the cost of the second light. The remaining
+groove-or-ridge ambiguity is resolved by the sign whose curvature inside confident detections has the profile of
+carved strokes.
+
+We use the slopes directly, without integrating them into a height map. Three virtual lights at azimuths
+$\phi\in\{90^\circ,210^\circ,330^\circ\}$ produce one image channel each:
+\begin{equation}
+ r_\phi=-(\cos\phi\,g_x+\sin\phi\,g_y),\qquad
+ R_\phi=128+127\operatorname{clip}\!\left(\frac{r_\phi}{4\cdot1.4826\,\operatorname{med}|r_\phi|},-1,1\right).
+ \label{eq:relit}
+\end{equation}
+Each colour channel is one light direction, so a stroke invisible to one virtual light appears in another
+(Figure~\ref{fig:relief}). The rendering standardises the evidence; it cannot create relief that neither scan
+recorded.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/relief.jpg}
+\caption{\textbf{From shadows to a common lighting representation.} A $10.5\times7.1$ letter-height window of the
+running squeeze. (a)~\Rone{}, lit along $y$. (b)~\Rtwo{} registered onto it, lit along $x$. (c, d)~Their relative
+shadings, up to scale and sign $h_x$ and $h_y$; grey is zero. (e)~The two mixed derivatives in magenta and green:
+agreement is grey, disagreement tinted. Their correlation is 0.92 in this window and 0.70 over the page.
+(f)~The fused slopes under the three virtual lights; the reader's crops are cut from this image.}
+\label{fig:relief}
+\end{figure}
+
+\subsection{Detecting possible letters}
+\label{sec:detector}
+The detector is YOLO26-L with oriented boxes~\citep{yolo26}, initialised from the weights that Ultralytics
+publishes for oriented boxes, trained on the aerial images of DOTA (Dataset for Object deTection in Aerial
+images)~\citep{xia2018dota}: many small, densely packed objects at arbitrary angles in large images, as letters are on
+a squeeze. We did not try other initialisations. It is fine-tuned for a single class, a possible letter. Each of the five detectors trains on
+the training squeezes outside its fold, on each view separately and on a combined image whose channels are \Rone{},
+the registered \Rtwo{} and their pixelwise minimum. When reading a page, a coarse pass measures the letter size and
+refines the alignment; the detailed pass rescales the page to 40-pixel letters and cuts it into $1280\times1280$
+tiles with 25\% overlap. Within each tile of each image, rotated non-maximum suppression (NMS) keeps the better of two
+boxes overlapping at an intersection over union (IoU) above 0.8, and a box belongs to its nearest tile centre.
+Detections from the three images are merged by weighted box fusion~\citep{solovyev2021wbf} at IoU 0.55, followed by
+Gaussian soft-NMS~\citep{bodla2017softnms}, which lowers rather than removes the scores of overlapping boxes. Because
+the selected registration must govern both the crops and the detections, the detailed pass is repeated when the
+selected map differs materially from the one used to detect: on 25 public squeezes and on 40 of the 250 test-chain
+pages. When a page is detected again, \Rtwo{} counts only as far as the selected map agrees with the images: its
+weight rises from 0 to 1 as the local correlation of the mixed-derivative pictures rises from 0.2 to 0.3, \Rone{} is
+blended in for it where the weight is lower, and an \Rtwo{} detection whose centre has weight below one half is
+dropped.
+
+The raw detector score is not a probability. We calibrate it with isotonic regression~\citep{zadrozny2002}, cross-fitted
+like the other models: the map applied to the squeezes of a fold is fitted on the out-of-fold detections of the other
+four folds, so that $p_i$ estimates the probability that box $i$ wins a one-to-one match with an annotated
+letter at rotated IoU at least 0.5. The map keeps the order of the scores, so it separates letters from non-letters no better
+than the raw score; what it changes is the scale, to an estimated probability. Over the public squeezes its expected calibration error is 0.003, against 0.089 for the raw score. No box is discarded for a low $p_i$; the reader receives it as evidence. This
+matters: the public records hold 80,924 proposals for 62,019 annotated letters of \Rone{}, and at least one
+proposal overlaps 99.7\% of the letters at IoU at least 0.3. Discarding the boxes below $p_i=0.5$ would cut that
+coverage to 95.2\%, a loss that no language model could repair (Figure~\ref{fig:detector}).
+
+\subsection{The page network}
+\label{sec:pagenet}
+\begin{figure}[t]
+\centering
+\input{diagram/pagenet.tex}
+\caption{\textbf{The page network.} Seven tokens of public squeeze IG\_II2\_493\_Copy1 (Figure~\ref{fig:overview2},
+stage~6) pass up through the network; the outlined one is token~$i$. Blue marks the picture, green the place and
+purple the exchange between neighbours. The crop encoder sees each crop alone; an embedding of 18 box and page
+measurements $f_i$ is added to its encoding $e_i$. In each of four context blocks, every token attends to its
+neighbourhood $N(i)$ with a bias computed from eight measurements $f_{ij}$ of each pair. Top: the reader's
+first-choice letters. Right: $N(i)$ on a schematic page; distance across rows counts twice, so the dashed ellipse
+through the 32nd-nearest token is twice as long as it is high. Grey dashed parts act only in training.}
+\label{fig:pagenet}
+\end{figure}
+
+\paragraph{The picture and the place.}
+A token's picture is a square crop of side 1.6 times the longer side of its box, centred and rotated with it, cut
+from the relit page, whose letters are brought to 140 pixels high when they are taller (the page is never enlarged), and warped to $224\times224$ pixels. The margin lets the reader see a
+neighbouring stroke or the edge of damage. A DINOv3 ViT-S/16 encoder (the small ViT, with 16-pixel patches)~\citep{simeoni2025dinov3}, fine-tuned with the
+rest of the network, turns each crop into a 384-dimensional encoding $e_i$, from its class token and the mean of its
+patch tokens. To this we add an embedding of 18 measurements $f_i$ of the box and the page: detection scores, size,
+tilt, overlap with other boxes and registration quality (Table~\ref{tab:features}). The same-looking crop can then be
+judged differently when it duplicates a stronger box, is unusually large or lies off the local text pattern.
+
+\paragraph{Attending to neighbours.}
+Each token exchanges information with its 32 nearest tokens, itself included, under a distance in which
+displacement across rows counts twice as much as displacement along them, so the neighbourhood covers part of the
+same row and of the adjacent rows. In each of four pre-norm transformer blocks~\citep{vaswani2017attention}, the
+attention of token $i$ to neighbour $j$ in head $\eta$ is
+\begin{equation}
+ \omega_{ij}^{\eta}=\operatorname*{softmax}_{j\in N(i)}
+ \left(\frac{q_i^\eta\cdot k_j^\eta}{\sqrt{64}}+B(f_{ij})_\eta\right),
+ \label{eq:attention}
+\end{equation}
+where $B$ is a small network that maps eight measurements $f_{ij}$ of the pair to one bias per head, as in relation
+networks~\citep{hu2018relation}: the displacement of $j$ from $i$ along and across the row and the logarithm of one
+plus their distance, in letter heights; their IoU; the logarithms of their height and width ratios; the difference of
+their calibrated detection log-odds; and a flag for $j=i$. Relation networks use the unsigned displacement and the size
+ratios. We keep the sign, because a box to the left need not matter like one above, and add the overlap and the
+confidence difference, because a duplicate need not count as
+another letter. Each exchange is local, but information travels further through successive blocks.
+
+\paragraph{Keep and identity.}
+From the output distribution $P_i$ over the 27 symbols and \none{} we derive
+\begin{equation}
+ k_i=1-P_i(\none{}),\qquad \pi_i(a)=P_i(a)/k_i.
+ \label{eq:head}
+\end{equation}
+The \emph{keep probability} $k_i$ asks whether the token should represent a letter; $\pi_i(a)$ asks which letter, given
+that it is one. The reader may prefer \code{O} to every other letter and still judge \none{} more likely, or be sure
+that a mark is a letter but not which. The decoder uses both quantities.
+
+\paragraph{Training labels.}
+The network trains on detected boxes, not on clean letter crops. Against the annotation of \Rone{}, a one-to-one
+assignment matches as many letters as possible at rotated IoU at least 0.3, preferring higher calibrated detector
+probability and then higher IoU. The annotation places every letter of the
+transcript in both views~\citep{howe2025squeezes}, so a letter that is clear only in \Rtwo{} still has a box in
+\Rone{}; the detector can find it on the registered \Rtwo{} or the combined image, and the match then labels it. On the public squeezes, 906 of the 61,824 letters that a proposal claims (1.5\%) were proposed only from the registered \Rtwo{} or the combined image.
+\Rtwo{} detections are dropped only where the selected map disagrees with the images (Section~\ref{sec:detector});
+there, such a letter can be missed. A matched token takes its letter; every other token takes \none{}, including extra
+boxes on a letter already claimed by another token. Rejection thus means \emph{this token should not emit an
+annotated letter}, not necessarily \emph{there is no letter here}. An auxiliary classifier, used only in training,
+reads each crop on its own and gives the image encoder a direct signal: it takes the letter for a one-to-one match at
+IoU at least 0.5, \none{} when the best overlap is below 0.3, and no label in between. To make the main reader use
+context, we hide the crop encoding of 15\% of the training tokens behind a learned placeholder, keeping their
+positions and neighbours. Only the main reader's contextual probabilities are used to produce transcripts.
+Figure~\ref{fig:neighbourhood} shows the labels, the neighbourhood and the output for one token.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/neighbourhood.jpg}
+\caption{\textbf{Reading a crop in its neighbourhood.} A region of the running squeeze; the black box marks an
+annotated \code{H}. (a)~Training labels distinguish letters, duplicate boxes and unmatched marks. (b)~The 32 tokens
+available to this box, including itself; learned attention weights are not drawn. (c)~Keep probabilities and
+first-choice letters; red letters disagree with the training label. (d)~The outlined crop and its probabilities,
+including \none{}.}
+\label{fig:neighbourhood}
+\end{figure}
+
+\subsection{Training and inference}
+\label{sec:training}
+A network trained on fixed crops could learn one lighting rig or one paper texture too closely. We therefore vary
+the relief itself as well as the image: we turn the virtual lights by up to $30^\circ$, change the apparent depth by
+a factor between 0.6 and 1.3 and fade one view's contribution, and add blur, noise, small crop shifts that imitate
+imperfect centring and, in 15\% of the crops, a flattened rectangle of 3--12\% of the crop that imitates local damage (Figure~\ref{fig:augmentation} in the appendix). The crop is 1.6 times the box, so the rectangle covers at most about a
+third of the letter. It can still remove a crossbar or another small stroke while the label stays, as damage on the
+stone does when the context still identifies the letter. These ranges were set by eye, not tuned. The page-wide
+lighting change is shared within a training window; shifts and damage vary between crops. The transforms keep each
+token's class and page geometry.
+
+Training uses windows of 384 nearby tokens, of which the nearest 192 contribute to the loss and the others supply
+context; two windows make one optimiser step. The loss is the cross-entropy of the contextual reader plus half that
+of the auxiliary classifier (Appendix~\ref{app:recipe}). We train two readers, for 5 and 15 epochs, and keep their
+final weights; neither selects a checkpoint on held-out data. Both are regularised by the augmentations above, the
+hidden crop encodings, dropout 0.1 in the page network and weight decay 0.05; the 15-epoch reader also uses
+stochastic depth 0.1 in the encoder.
+
+At inference the network reads the whole page. Each of the two networks sees five versions of every crop
+(unchanged, rotated by $\pm2.5^\circ$ and scaled by 0.95 or 1.05) with the geometry fixed, and the ten distributions
+are combined by a normalised geometric mean,
+\begin{equation}
+ \log P_i=\operatorname{log\,softmax}\Bigl(\tfrac{1}{10}\textstyle\sum_{r=1}^{10}\log P_i^{(r)}\Bigr),
+ \label{eq:combine}
+\end{equation}
+which penalises a letter strongly opposed by one version more than an arithmetic mean would.
+
+\subsection{Assembling rows}
+\label{sec:decoder}
+The page network has no notion of reading order, so its tokens must first be arranged into rows. Tokens with
+$k\ge0.5$ determine the page angle and are grouped into rows by the organisers' version-2 row
+procedure~\citep{trogs26data}. A token with $0.05\le k<0.5$ may join the nearest row if it lies within half a letter
+height of the row's median baseline and within the row's span extended by 2.5 letter heights at each end; other
+tokens, and every token below 0.05, are omitted. Within a row, tokens are ordered along the deskewed horizontal
+direction. On the running squeeze, 420 strong tokens form 23 rows, 24 weak tokens join them and 15 join none
+(Figure~\ref{fig:rows}); the paper label and most of the ornament are rejected before any search. A wrong grouping
+can still merge columns or break a curved row.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/rows.jpg}
+\caption{\textbf{Where a weak mark may become a letter.} Two regions of the running squeeze. Solid boxes have
+$k\ge0.5$ and establish rows. Weak boxes that join a row are dashed in its colour; weak boxes that join none are
+dashed grey, and boxes below 0.05 thin grey. Tinted bands show the joining regions and lines the reading order.
+The rows are built from the reader's outputs alone.}
+\label{fig:rows}
+\end{figure}
+
+\subsection{Choosing the text of a row}
+\label{sec:lm}
+\paragraph{Scoring a reading.}
+Each position of a row offers the eight most probable letters under $\pi_i$, and may be skipped if $k_i<0.95$. A
+candidate reading $y$ that emits the positions $E$ out of the row's positions $T$ scores
+\begin{equation}
+ S(y)=\sum_{i\in E}\log\pi_i(y_i)
+ +w\Bigl[\sum_{i\in E}\log k_i+\sum_{i\in T\setminus E}\log(1-k_i)\Bigr]
+ +\lambda L(y)+\beta|y|,
+ \label{eq:score}
+\end{equation}
+a letter-identity term, an emit-or-skip term, a character-model score $L$ and a per-letter bonus that offsets the
+negative log probabilities each added letter brings. At $k_i\ge0.95$ emission is compulsory and the keep term is
+zero; elsewhere $k_i$ is clipped to $[10^{-4},1-10^{-4}]$. Beam search with width 256 proposes readings from left
+to right at five settings of $(\lambda,w,\beta)$: $(0,1,0)$, $(1,1,0)$, $(1,2,2.5)$, $(1,2,3.5)$ and $(1,3,3)$. The
+union of their beams is a finite candidate pool that covers different compromises between letter identity,
+retention and plausibility; later scoring can reorder the pool but not extend it.
+
+\paragraph{Gaps.}
+The median spacing of neighbouring strong tokens estimates the usual distance between letters. When two consecutive
+emitted tokens are more than 1.6 times that distance apart, the character models start afresh. Such a gap may be a
+broken stretch, where letters are lost, or blank space left by the cutter or wider spacing; the reset does not decide
+which. Where letters are lost, it keeps the models from joining the words on either side; where the space is blank, it
+gives up some useful context. On balance it helps: removing it costs 303 errors (Section~\ref{sec:ablation}). The reset adds no symbol to the transcript; row
+boundaries also restart the context.
+
+\paragraph{Character models.}
+We count the character sequences of the public row transcripts with PPM-C (PPM with escape method C)~\citep{cleary1984ppm,moffat1990ppm}, using
+up to four preceding letters, and the decontaminated external text with up to five. PPM-C predicts from the counts
+that follow a context, backs off to shorter contexts with exclusion when they do not cover a letter, and falls back
+to a uniform distribution. The two predictions are mixed,
+\begin{equation}
+ P_{\mathrm{base}}(a\mid c)=(1-\omega)P_{\mathrm{public}}(a\mid c)+\omega P_{\mathrm{ext}}(a\mid c),
+ \label{eq:base}
+\end{equation}
+with $\omega=0.6$ (Section~\ref{sec:protocol}). The public model of a held-out fold excludes that fold; the model
+for test squeezes uses all 224 public squeezes.
+
+\paragraph{Page cache, two-sided and neural scoring.}
+The final choice also draws on the squeeze's other rows through a page cache, scores each letter from both sides,
+and mixes in a small neural character model with weight $\nu=0.7$; Appendix~\ref{app:recipe} gives these models
+and the order of the decoding passes. Figure~\ref{fig:lattice} shows one row.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/lattice.pdf}
+\caption{\textbf{Choosing a reading.} Row 8 of public squeeze IG\_II2\_2041A, a row with a large gain from the character models, chosen among the public squeezes. (a)~Twelve crops,
+their three most probable letters and keep probabilities; boxes mark the selected letters. (b)~The final reading and
+the reference: four weak positions are skipped (dashes), and the character models choose \code{W}, \code{B} and
+\code{W} over the more probable \code{O}, \code{R} and \code{O}. One error remains: the reference's \code{E}
+(purple, underlined) is missing. Without the character models ($\lambda=0$, $w=\beta=2$) the reading is
+\code{TOMNWFHRON}, with five errors. (c)~The parts of the final reading's score at $(\lambda,w,\beta)=(0.5,1,1)$.}
+\label{fig:lattice}
+\end{figure}
+
+\subsection{Combining five chains}
+\label{sec:rover}
+The five detectors are different models: on a new squeeze they can propose different boxes, estimate different
+scales and select different registrations. The same pair of page networks, trained on all 224 public squeezes,
+reads every chain, so the five transcripts differ mainly through detection and alignment. We combine them with
+ROVER~\citep{fiscus1997rover}. The \emph{pivot} is the transcript with the smallest total edit distance to the other
+four; the others are aligned to it, line breaks included. At each aligned position the most frequent symbol wins,
+a gap counting as one vote, and a tie keeps the pivot's symbol. A string inserted between pivot positions needs at
+least three identical votes and must outvote the absence of an insertion. Winning gaps emit nothing, and empty rows
+are removed.
+
+% =====================================================================================================================
+\section{Results}
+\label{sec:results}
+
+\subsection{Protocol}
+\label{sec:protocol}
+Public squeezes are read out of fold (Section~\ref{sec:folds}): by the detector chain of their fold and by the
+readers, public character model and neural fine-tune trained without their fold. The readers read through the map
+selected on the images, although their training crops were cut through the map fitted to detected letter centres.
+
+The weights of the decoder and the character models are chosen on a grid of 1,800 points: $\omega\in\{0.3,0.45,
+0.6\}$, $\lambda\in\{0.3,0.4,0.5,0.65,0.8,1.03\}$, $w\in\{1,2,3,4\}$, $\beta\in\{0,1,2,3,4\}$ and
+$\nu\in\{0.5,0.6,0.7,0.8,0.9\}$. Each grid point only re-ranks saved candidate pools; the visual models are not run
+again. For the public results we use \emph{nested} selection: each fold is decoded at the point with the fewest
+errors on the other four folds, so no fold takes part in choosing its own weights. The point with the fewest errors
+over all five folds, $\omega=0.6$ and $(\lambda,w,\beta,\nu)=(0.5,1,1,0.7)$, is the one used for the test squeezes;
+the nested choice agrees with it in three of the five folds. Nested selection covers the decoder's weights only. The architecture, the
+augmentations, the two training lengths, the registration procedure, the constants of the search and of the vote, the decontamination thresholds and the detector epoch were chosen during development on the public squeezes, so the public
+figures are not an independent test of these choices. The detector epoch is the one with the highest mAP on the held-out squeezes of fold~0, so fold~0's own squeezes took part in choosing it. Apart from the page-network pair (Table~\ref{tab:seeds}), every model was trained with one seed.
+
+The transcripts of the 50 TROGS-26 squeezes were produced with readers and character models trained on all public
+data, at the weights chosen on the public squeezes, and combined by ROVER. Their hashes were recorded before they
+were scored with the organisers' scorer, and no model, setting or transcript changed after the scoring. The test annotations entered one earlier step, the
+decontamination of the external text (Section~\ref{sec:external}), where they only decide which text is withheld
+from the models; otherwise no test label entered training, the
+folds or the selection of weights. Apart from the development freeze (Section~\ref{sec:intro}), the conditions of
+this post-competition evaluation are those of the competition: the same training data, test squeezes,
+annotations and scorer, with external data, which the contest also allowed. The results are therefore comparable with those of the entries.
+
+\subsection{Main results}
+Table~\ref{tab:results} gives the error rates. Out of fold, the system makes 12,822 errors in 131,473 reference
+characters on the public squeezes, a CER of 9.75\%; the point selected on all folds would make 12,804 (9.74\%),
+a figure selected on the same squeezes. The rates of the five folds range from 7.14\% to 11.77\%. Without the 16
+\code{Merged} squeezes the rate is 8.23\%, while the \code{Merged} squeezes alone are read at 13.97\%
+(4,867/34,845). On the TROGS-26 test set, the frozen
+five-chain output makes 1,454 Core errors in 15,862 characters (9.17\%). Without the
+test squeeze that shares its inscription with a public squeeze (Section~\ref{sec:folds}), it makes 1,450 errors in
+15,572 characters (9.31\%), against 2,084 (13.38\%) for the winning entry. Its All CER is 12.33\% (2,090/16,944) and its Opt CER 7.81\% (1,254/16,064).
+
+\begin{table}[t]
+\centering\small
+\caption{\textbf{Character error rates against both annotated views.} Public squeezes are read by one held-out chain
+each, and each fold at the weights chosen on the other four, and the row without \code{Merged} counts the same transcripts;
+test squeezes are read by readers trained on all
+public data and a vote over five chains. Fold rates (0--4): 8.30\%, 10.41\%, 11.77\%, 9.73\%, 7.14\%. On the test
+set, All CER is 12.33\% and Opt CER 7.81\%.}
+\label{tab:results}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Evaluation set & Squeezes & Errors & Characters & \cer{} \\
+\midrule
+Public, nested out of fold & 224 & 12{,}822 & 131{,}473 & \textbf{9.75\%} \\
+\quad without \code{Merged} & 208 & 7{,}955 & 96{,}628 & 8.23\% \\
+TROGS-26 test, five-chain ROVER (Core) & 50 & 1{,}454 & 15{,}862 & \textbf{9.17\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:competition} places the test result beside the seven competition entries, scored on the same 50
+squeezes and annotations with the same scorer (Section~\ref{sec:protocol}). The competition also pooled errors over both views: its reference count, 7,931 Core
+characters per view, is half of our 15,862. Our system makes 1,454 Core errors where the winning entry made 2,090
+(1,021 and 1,069 on the two views): a Core CER of 9.17\% against 13.2\%, an All CER of 12.33\% against 16.2\% and
+an Opt CER of 7.81\% against 12.1\%.
+The organisers also report every entry's errors on every test squeeze~\citep{howe2026trogs}. Our system makes fewer
+Core errors than the winning entry on 44 of the 50 squeezes, more on 4 and as many on 2. Resampling the 50
+squeezes with replacement (a paired bootstrap, 100,000 resamples), the difference in Core CER is 4.0 percentage
+points (95\% interval 2.8 to 5.1); the intervals of the two CERs themselves, 5.8--13.5\% and 9.2--18.1\%, are wide
+because the squeezes differ greatly in size and difficulty. Taking, for each squeeze,
+the best of the seven entries gives 1,941 errors (12.2\%), still more than our 1,454. The best CER
+of about 13\% reported earlier by Howe et al.~\citep{howe2025squeezes} was measured with a different split and
+scorer and is not directly comparable.
+
+\begin{table}[t]
+\centering\small
+\caption{\textbf{CER (\%) on the 50 TROGS-26 test squeezes.} Competition entries as reported by the
+organisers~\citep{howe2026trogs}, who name the All and Opt measures Stretch and Flex. Our result was obtained after
+the competition, with the organisers' released scorer and annotations~\citep{trogs26data}; it is not a competition
+entry.}
+\label{tab:competition}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+System & Core & All (Stretch) & Opt (Flex) \\
+\midrule
+Ricoh SRCB (competition winner) & 13.2 & 16.2 & 12.1 \\
+PA-VCG & 15.2 & 18.0 & 14.1 \\
+Inversion & 18.5 & 22.0 & 17.8 \\
+Bilibili OCR & 21.3 & 23.6 & 20.2 \\
+VL-OCR & 21.5 & 21.7 & 19.9 \\
+AstraLuna & 36.4 & 36.7 & 35.2 \\
+UsmanKL & 40.5 & 40.9 & 39.4 \\
+\midrule
+Ours, five-chain ROVER (post-competition) & \textbf{9.17} & \textbf{12.33} & \textbf{7.81} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{What each component contributes}
+\label{sec:ablation}
+Table~\ref{tab:ablation} removes one component at a time from the full system. Each row reads the public squeezes
+again with the same networks, without retraining, and all but the registration row from the same candidate boxes and network reads; the registration row reads the earlier records, without the registration chosen on the images or the second detection. Each row is scored nested out of fold as in
+Section~\ref{sec:protocol}, with its weights chosen on the other four folds. Every removal raises the total and
+worsens more squeezes than it improves. External text matters most: without it, which also removes the neural
+character model, the system makes 891 more errors, and without the neural model alone 204 more. Reading every page
+through the centre-based map, without the selected map and without detecting pages again, costs 569 errors;
+removing two-sided scoring costs 427 and removing the context reset at gaps 303. Either reader alone makes 467
+(5 epochs) or 379 (15 epochs) more errors than the pair. The page cache helps least ($+123$) and leaves half of the
+squeezes (113 of 224) unchanged. For scale, we trained the page-network pair with two seeds, 0 (used
+throughout, including for the test set) and 10,000, and read and scored both in the same way
+(Table~\ref{tab:seeds}). The second seed makes 113 more errors (12,935, a CER of 9.84\%), about as many as
+removing the page cache adds, with fewer errors on 70 squeezes and more on 79. Two seeds show the size of this
+variation, but more would be needed to estimate its standard deviation. Each change in Table~\ref{tab:ablation} is
+measured on the networks of seed 0. The vote over five chains
+cannot be measured out of fold, since each public squeeze is read by one chain only.
+
+\begin{table}[t]
+\centering\small
+\caption{\textbf{Removing one component at a time.} Nested out-of-fold errors on the 224 public
+squeezes (131,473 reference characters). Each row reads with the same networks, all but the registration row the same candidate boxes, and chooses its own
+weights on the other four folds. The last column counts the squeezes with more and with fewer errors than under the
+full system.}
+\label{tab:ablation}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Configuration & Errors & \cer{} & Change & Worse / better \\
+\midrule
+Full system & 12{,}822 & 9.75\% & & \\
+\midrule
+Without external text (counts and neural model) & 13{,}713 & 10.43\% & $+891$ & 110 / 43 \\
+Without the neural character model & 13{,}026 & 9.91\% & $+204$ & 81 / 58 \\
+Centre-based map, no page detected again & 13{,}391 & 10.19\% & $+569$ & 93 / 52 \\
+Without two-sided scoring & 13{,}249 & 10.08\% & $+427$ & 94 / 48 \\
+Without the context reset at gaps & 13{,}125 & 9.98\% & $+303$ & 77 / 58 \\
+5-epoch reader alone & 13{,}289 & 10.11\% & $+467$ & 103 / 47 \\
+15-epoch reader alone & 13{,}201 & 10.04\% & $+379$ & 109 / 44 \\
+Without the page cache & 12{,}945 & 9.85\% & $+123$ & 65 / 46 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{\textbf{Two training seeds of the page-network pair.} Errors and CER on the public squeezes, nested
+out of fold; only the readers' training seed differs. Seed 0 is the system reported elsewhere in the paper.}
+\label{tab:seeds}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Seed & All 224 & Without \code{Merged} (208) & \code{Merged} (16) \\
+\midrule
+0 & 12{,}822 (9.75\%) & 7{,}955 (8.23\%) & 4{,}867 (13.97\%) \\
+10{,}000 & 12{,}935 (9.84\%) & 7{,}992 (8.27\%) & 4{,}943 (14.19\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Detection and reading of individual boxes}
+The detector's generosity is visible in Figure~\ref{fig:detector}: matched and unmatched boxes overlap widely in
+calibrated score, and a threshold high enough to remove most unmatched boxes would also remove letters. The page
+network separates them better (Figure~\ref{fig:tokens}). Over the public set, the 80,924 tokens include
+61,824 matched to an annotated letter and 19,100 labelled \none{}. At $k\ge0.5$ the reader keeps 62,450 tokens; it
+loses 2,135 matched letters (3.5\%) and keeps 2,761 unmatched tokens (4.4\% of those kept). As a separator of matched
+from unmatched tokens, the keep probability reaches an area under the receiver operating characteristic (ROC) curve of 0.974, against 0.963 for the
+calibrated detector score. It is close to the observed frequency at the extremes but underestimates it in parts of
+the middle range, one reason why the decoder treats $k$ as a soft cost rather than a threshold.
+
+Among matched tokens, the page network's most probable letter, read with its neighbours, is correct for 93.8\%, and
+the correct letter is among the eight letters offered to the search for
+99.5\%. The 15-epoch reader's crop-only head, which sees the crop alone, ranks the correct letter first for 92.2\%, against 93.9\% for its page head, both read in one view. The most frequent mistakes (Figure~\ref{fig:confusion}) are
+\textAlpha{} read as \textLambda{} (293 tokens), \textTheta{} as \textOmikron{} (271, or 30.3\% of all matched
+\textTheta{}), \textLambda{} as \textAlpha{} (178), \textSigma{} as \textEpsilon{} (120) and \textNu{} as \textEta{}
+(87). 
+
+From an epigraphic perspective, many of these confusions are expected given the morphological similarities of Greek epigraphic letterforms. The distinction between \textAlpha{} and \textLambda{} often lies in the presence of a single crossbar. Tracy~\citep{tracy1995}, in his analysis of the cutter of IG~II\textsuperscript{2}~330, already notes that the horizontal crossbar of the letter \textAlpha{} is often omitted in characters 6 mm in height or smaller, making the alpha difficult to distinguish from a lambda. Similarly, the distinction between \textTheta{} and \textOmikron{} is a small internal feature. Such features may be poorly preserved or not fully visible under specific illumination. The system's confusions show how much its reading depends on such small strokes. We examine below how linguistic decoding affects these confusion patterns (Section~\ref{sec:epigraphic_fidelity}).
+
+The high top-eight rate motivates keeping alternatives for the decoder; it does not mean that the decoder can
+tell which alternative is right, and it says nothing of letters that were never proposed.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/detector.pdf}
+\caption{\textbf{A low detector score need not mean a false letter.} Held-out detections on the 224 public squeezes.
+(a)~Calibration curves and observed match frequencies. (b)~Scores of matched (at IoU at least 0.5) and unmatched boxes; unmatched boxes
+include duplicates. (c)~The fraction of annotated letters reached by at least one box above a score threshold, at two
+overlap requirements; grey shows the number of boxes remaining per annotated letter.}
+\label{fig:detector}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/tokens.pdf}
+\caption{\textbf{Keeping a box and identifying its letter are different decisions.} All public tokens, each squeeze
+held out. (a)~True- against false-positive rate as the threshold changes; the area under the curve is 0.974 for the
+reader and 0.963 for the detector, and dots mark the threshold 0.5. (b)~Observed match frequency against keep
+probability, with counts below. (c)~The fraction of matched letters found among the top $n$ identities, excluding
+\none{}.}
+\label{fig:tokens}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.70\textwidth]{figs/confusion.pdf}
+\caption{\textbf{Which letters are confused?} The reader's first choice for 61,824 matched public tokens. Each row is
+an annotated letter and each column a predicted letter; colour shows the fraction within the row on a logarithmic
+scale, and blank cells have no examples. Side bars show letter counts. Boxes mark the five most frequent mistakes.}
+\label{fig:confusion}
+\end{figure}
+
+\subsection{Language-model corrections and epigraphic fidelity}
+\label{sec:epigraphic_fidelity}
+
+\paragraph{Decoding configurations.}
+To measure the contribution of linguistic decoding separately from optical recognition with context, we compare three configurations with identical detection proposals, reader posteriors and row assignments. Configuration A decodes without a language model, retaining the keep and length terms of Eq.~\eqref{eq:score}. Configuration B uses the fold-specific character model of the public transcripts, without the external text and the neural model, with two-sided scoring and the page cache. Configuration C uses the complete language-model configuration. The keep and length weights are fixed throughout at $w=1$ and $\beta=1$. The linguistic weight is $\lambda=0.5$ and the full configuration uses $\omega=0.6$ and $\nu=0.7$. Candidate pools are generated separately for B and C. The experiment decodes the published out-of-fold records and reads (80,924 proposals); configuration C is the operating point (Section~\ref{sec:protocol}) and makes 12,804 errors. All three configurations are evaluated on the same 224 squeezes with 131,473 characters.
+
+\paragraph{Overall effect.}
+Table~\ref{tab:lm_corrections} shows that linguistic decoding reduces the CER from 13.27\% to 10.51\% with the character model and to 9.74\% with the full configuration. The overall relative error reduction is 26.6\%, corresponding to 4,640 fewer errors.
+
+\paragraph{Beneficial and harmful corrections.}
+A reduction in CER does not necessarily mean that every linguistic intervention improves the output. To distinguish beneficial from harmful changes, we use minimum edit distance. A change is considered beneficial if it corrects a previously erroneous alignment, while harmful if it changes a previously correct alignment, and neutral if it changes the reading without modifying the error cost.
+
+\begin{table}[t]
+\centering\small
+\caption{\textbf{Effect of linguistic decoding.}
+All configurations use the same visual predictions (the published out-of-fold records and reads) and fixed keep and
+length weights. Character-level changes are counted
+across both annotated views, restricting the analysis
+to reference-character alignments consistent under
+forward and reverse alignment.
+Rec.: recovery of an omitted reference character;
+Sub.: substitution; Del.: deletion.
+Neutral changes preserve the error cost.
+Insertion runs and row boundaries are excluded
+from the change counts.}
+\label{tab:lm_corrections}
+
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Configuration & Errors & \cer{} \\
+\midrule
+A: Without decoder LM & 17,444 & 13.27\% \\
+B: LM and cache & 13,813 & 10.51\% \\
+C: Full LM & 12,804 & \textbf{9.74\%} \\
+\bottomrule
+\end{tabular}
+
+\medskip
+
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{Beneficial}
+& \multicolumn{2}{c}{Harmful} & \\
+\cmidrule(lr){2-3}
+\cmidrule(lr){4-5}
+Comparison & Rec. & Sub. & Del. & Sub. & Neutral \\
+\midrule
+A $\rightarrow$ B & 344 & 2,844 & 791 & 456 & 642 \\
+A $\rightarrow$ C & 428 & 3,277 & 563 & 223 & 520 \\
+B $\rightarrow$ C & 548 & 735 & 166 & 152 & 145 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A notable asymmetry emerges between beneficial
+and harmful changes. Of the 3,705 beneficial
+changes observed between configurations A and C, 3,277 (88.4\%) correct characters, whereas 428 recover previously omitted characters.
+By contrast, 563 of the 786 harmful changes
+(71.6\%) are deletions rather than substitutions. In epigraphic texts, such losses may have consequences for the interpretation of historical spelling, grammatical endings, personal names and abbreviated expressions.
+
+\paragraph{The role of letterform similarity.}
+We further examine the effect of linguistic decoding on the confusion patterns identified in Figure~\ref{fig:confusion}. For this analysis, we use only the first annotated view.
+
+Across the main confusion pairs, \textAlpha{}--\textLambda{}, \textTheta{}--\textOmikron{}, \textSigma{}--\textEpsilon{}, and \textEta{}--\textNu{}, linguistic decoding produces 719 beneficial and 30 harmful interventions (Table~\ref{tab:epigraphic_pairs}). The largest numbers of beneficial changes are \textLambda{} to \textAlpha{} (213) and \textOmikron{} to \textTheta{} (202). This shows that linguistic context can often help resolve ambiguities related to letterform similarity. At the same time, it is important to note that the corresponding harmful changes occur 14 and 7 times respectively, leading to incorrect readings. Interestingly, the studied confusion pairs, \textAlpha{}--\textLambda{}, \textOmikron{}--\textTheta{}, \textEpsilon{}--\textSigma{}, and \textEta{}--\textNu{} have also been identified in a computational paleographic study of Hellenistic Greek documentary papyri
+\citep{platanou2026graphic}, where they were examined in relation to the hypothesis of graphic compensation. Their recurrence in epigraphic recognition suggests that some relationships of letterform similarity
+extend across different writing practices and
+material.
+
+\begin{table}[t]
+\centering\small
+\caption{\textbf{Linguistic decoding and letter confusion patterns.}
+Beneficial and harmful interventions from
+configuration A to configuration C, using the
+first annotated view and restricting the analysis
+to changes consistent under forward and reverse
+edit-distance alignment.
+The change direction indicates the reading
+before and after linguistic decoding.}
+\label{tab:epigraphic_pairs}
+
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Substitution & Beneficial & Harmful & Net benefit \\
+\midrule
+\textAlpha{} $\rightarrow$ \textLambda{}
+    & 101 & 3 & 98 \\
+\textLambda{} $\rightarrow$ \textAlpha{}
+    & 213 & 14 & 199 \\
+\textTheta{} $\rightarrow$ \textOmikron{}
+    & 23 & 1 & 22 \\
+\textOmikron{} $\rightarrow$ \textTheta{}
+    & 202 & 7 & 195 \\
+\textSigma{} $\rightarrow$ \textEpsilon{}
+    & 25 & 0 & 25 \\
+\textEpsilon{} $\rightarrow$ \textSigma{}
+    & 68 & 2 & 66 \\
+\textNu{} $\rightarrow$ \textEta{}
+    & 28 & 0 & 28 \\
+\textEta{} $\rightarrow$ \textNu{}
+    & 59 & 3 & 56 \\
+\midrule
+\textbf{Total} & \textbf{719} & \textbf{30}
+    & \textbf{689} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Epigraphic consequences of harmful interventions.}
+Linguistic decoding does not have the same effect on every inscription used in the data. For example, it reduces the errors from 364 to 152 on \code{IG\_II2\_360top}, but increases them from 48 to 54 on \code{IG\_II2\_1677\_Copy3}, with four harmful \textOmikron{} to \textTheta{} changes over the two views among the others. 
+
+Other harmful interventions are of potential interest beyond letterform similarity. \textIota{} is the most frequently deleted
+previously correct character (58 instances in the first view).
+Several of these deletions affect text features of particular epigraphic significance.
+
+In IG~II\textsuperscript{2}~109 (363/2 BCE), the decoder removes the iota adscript from the dative ending of the personal name ending in
+\textAlpha{}\textRho{}\textChi{}\textOmega{}\textIota{}, although it is correctly represented in configuration A. Both linguistic configurations omit this character, thereby losing information
+relevant to historical orthography.
+
+In IG~II\textsuperscript{2}~1 (405/4 and 403/2 BCE), linguistic decoding also removes an iota from the personal name Kephisophon; the character model alone (B) also removes one from the tribal name Kekropis, which the full configuration reads correctly. Both names are correctly recognised in configuration A. Such errors may affect the identification of individuals and civic institutions.
+
+A similar loss occurs in IG~II\textsuperscript{2}~2035,
+where the abbreviated term referring to
+Myrrhinous is shortened from \textMu{}\textUpsilon{}\textRho{}\textIota{}
+to \textMu{}\textUpsilon{}\textRho{}.
+This illustrates how character deletion may further reduce the information available
+for interpreting abbreviated epigraphic forms.
+
+Another case is the opening line of
+IG~II\textsuperscript{2}~1998, corresponding to the formula
+``Caesar's victory''. Configuration A contains
+an additional iota, configuration B reproduces
+the reference exactly, whereas configuration C
+produces an erroneous reading of the final
+syllable (Table~\ref{tab:epigraphic_examples}).
+The incorporation of additional linguistic
+context therefore does not always improve individual readings, even when it improves the
+overall CER.
+
+\begin{table}[t]
+\centering\small
+\caption{\textbf{Examples of epigraphically significant changes.}
+Selected reference fragments and corresponding readings under the three decoding configurations.}
+\label{tab:epigraphic_examples}
+
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Inscription & Reference & A & B & C \\
+\midrule
+IG~II\textsuperscript{2}~109
+& \textAlpha{}\textRho{}\textChi{}\textOmega{}\textIota{}
+& \textAlpha{}\textRho{}\textChi{}\textOmega{}\textIota{}
+& \textAlpha{}\textRho{}\textChi{}\textOmega{}
+& \textAlpha{}\textRho{}\textChi{}\textOmega{} \\
+
+IG~II\textsuperscript{2}~1
+& \textKappa{}\textEta{}\textPhi{}\textIota{}\textSigma{}\textOmikron{}\textPhi{}\textOmega{}\textNu{}
+& \textKappa{}\textEta{}\textPhi{}\textIota{}\textSigma{}\textOmikron{}\textPhi{}\textOmega{}\textNu{}
+& \textKappa{}\textEta{}\textPhi{}\textSigma{}\textOmikron{}\textPhi{}\textOmega{}\textNu{}
+& \textKappa{}\textEta{}\textPhi{}\textSigma{}\textOmikron{}\textPhi{}\textOmega{}\textNu{} \\
+
+IG~II\textsuperscript{2}~1
+& \textKappa{}\textEpsilon{}\textKappa{}\textRho{}\textOmikron{}\textPi{}\textIota{}\textSigma{}
+& \textKappa{}\textEpsilon{}\textKappa{}\textRho{}\textOmikron{}\textPi{}\textIota{}\textSigma{}
+& \textKappa{}\textEpsilon{}\textKappa{}\textRho{}\textOmikron{}\textPi{}\textSigma{}
+& \textKappa{}\textEpsilon{}\textKappa{}\textRho{}\textOmikron{}\textPi{}\textIota{}\textSigma{} \\
+
+IG~II\textsuperscript{2}~2035
+& \textMu{}\textUpsilon{}\textRho{}\textIota{}
+& \textMu{}\textUpsilon{}\textRho{}\textIota{}
+& \textMu{}\textUpsilon{}\textRho{}
+& \textMu{}\textUpsilon{}\textRho{} \\
+
+IG~II\textsuperscript{2}~1998
+& \textNu{}\textEpsilon{}\textIota{}\textKappa{}\textEta{}\textSigma{}
+& \textNu{}\textEpsilon{}\textIota{}\textKappa{}\textEta{}\textIota{}\textSigma{}
+& \textNu{}\textEpsilon{}\textIota{}\textKappa{}\textEta{}\textSigma{}
+& \textNu{}\textEpsilon{}\textIota{}\textKappa{}\textIota{}\textSigma{} \\
+\bottomrule
+\end{tabular}
+\end{table}
+% =====================================================================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+Reading a squeeze is a problem of relief rather than ink. We showed that the two raking-light scans of TROGS can be
+registered and fused through a quantity that both lights measure, that a transformer over detected boxes can decide
+together which marks are letters and what they are, and that a decoder which keeps the reader's alternatives and
+ranks them with decontaminated character models turns these decisions into transcripts with a CER of 9.75\% out
+of fold on the public squeezes and a Core CER of 9.17\% on the TROGS-26 test set.
+
+A letter that is never proposed, or that falls below keep probability 0.05 or outside every row, cannot be
+recovered, and a wrong row order can mix columns even when every crop is legible. Relief recovery fails where shadows
+do not behave like directional slopes, where the two scans cover different paper, or where registration fails at a
+seam. The training labels teach the network to match annotation decisions as well as letter shapes, the architecture,
+the training recipe and every setting except the decoder's weights were chosen on the public squeezes, and the TROGS-26 test set, at 50 squeezes, is small. The
+transcript is a proposed reading to check against the scans, not a restoration or an edition of the inscription. Although linguistic decoding reduces character errors
+by 26.6\% and resolves many confusions between morphologically similar letterforms, it can also compromise epigraphic fidelity by removing or changing correctly recognised characters that carry historical, orthographic or prosopographical significance.
+Reading every row of a page jointly and learning the row structure instead of fixing it are natural next steps.
+
+\section*{Code and data availability}
+The code and configurations are at \url{https://github.com/ppdms/greek_squeezes_e2e}, and every model the system runs
+on a new squeeze is at \url{https://huggingface.co/buckets/papadimas/greek_squeezes} with a checksum manifest. Manifests in the repository record the source URLs, licences and pinned revisions of the external text. The
+repository also holds the frozen test score with the hashes of the 50 test transcripts. The PHI Greek inscriptions, whose
+terms do not allow redistribution, were used only to set the decontamination thresholds (Appendix~\ref{app:recipe})
+and to find related squeezes (Section~\ref{sec:folds}); no model is trained on their text.
+
+\section*{Acknowledgments}
+The image encoder uses Meta AI's DINOv3 pretrained weights under the DINOv3 License, and the detector uses
+Ultralytics YOLO26. We thank the TROGS annotators for annotating the squeezes, the Krateros
+project of the Institute for Advanced Study for the squeeze images, and the open Greek text projects for their
+corpora and explicit licences.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+% =====================================================================================================================
+\clearpage
+\appendix
+\section{Implementation details}
+\label{app:recipe}
+
+\paragraph{Page network.}
+The image encoder has 12 layers of width 384, six attention heads, a class token, four register
+tokens~\citep{darcet2024registers} and $16\times16$-pixel patches. The class token $c_i$ and the mean patch token
+$\bar z_i$ (registers excluded) are projected to the 384-dimensional crop encoding, and the 18 measured features $f_i$,
+standardised with training-fold statistics, are embedded and added:
+\begin{equation}
+ e_i=\operatorname{LN}\bigl(W_e[c_i;\bar z_i]\bigr),\qquad x_i^{(0)}=e_i+W_2\operatorname{GELU}(W_1 f_i).
+ \label{eq:embed}
+\end{equation}
+LN is layer normalisation and GELU the Gaussian error linear unit. The neighbourhood $N(i)$ holds the 32 nearest tokens, $i$ included, under $\Delta u^2+(2\Delta v)^2$, where $u$ runs
+along rows and $v$ across them, in letter heights. The pair bias $B:\mathbb R^8\to\mathbb R^{64}\to\mathbb R^6$ of
+Eq.~\eqref{eq:attention} is a small multilayer perceptron (MLP) per block; $q_i^\eta$ and $k_j^\eta$ there are query and key vectors,
+unrelated to the keep probability $k_i$. Four pre-norm blocks combine the six heads with residual connections and a
+$384\to1536\to384$ feed-forward network, and the output is $P_i=\operatorname{softmax}(W_h\operatorname{LN}(x_i^{(4)}))$.
+The reader has about 29.2 million parameters: 21.6 million in the image encoder and 7.1 million in the context
+blocks.
+
+\begin{table}[htbp]
+\centering\small
+\caption{\textbf{Measurements supplied with each crop.} Positions and sizes are in letter heights in a page frame
+rotated to the estimated text direction. Overlap features use the 16 nearest boxes, approximated as rectangles in
+that frame.}
+\label{tab:features}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.75\textwidth}@{}}
+\toprule
+Input & Measurements \\
+\midrule
+Detection (5) & Logit of calibrated probability; fused score; scores from the three detector images \\
+Box shape (5) & Log height, width and aspect ratio; sine and cosine of twice the box's relative tilt \\
+Overlap (3) & Maximum IoU; maximum IoU with a more probable neighbour; log overlap count \\
+Page (5) & Log letter height in pixels; log token count; confident-token fraction; single-view flag;
+registration inlier share \\
+Token pair (8) & Along-row and across-row displacement; log distance; IoU; log height and width ratios;
+probability-logit difference; self indicator \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[b]
+\centering\small
+\caption{\textbf{Settings that determine the computation.}}
+\label{tab:recipe}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.77\textwidth}@{}}
+\toprule
+Component & Fixed settings \\
+\midrule
+Registration & Phase correlation over quarter turns and small angular offsets; enhanced correlation coefficient (ECC) alignment, Euclidean then affine. Local
+levels: tiles of 12, 6 and 6 letter heights with displacement limits of 5, 1.5 and 0.5 letter heights; thin-plate
+spline smoothed until orientation-preserving. Each tile stays put or takes one of its four strongest peaks, chosen
+jointly by min-sum belief propagation (0.15 per letter height of difference, truncated at 1.5); tiles correlating at
+least 0.2 fit the spline. Median tile correlation selects one of three maps. In redetection, \Rtwo{} is weighted from 0
+to 1 as the local correlation goes from 0.2 to 0.3. \\
+Detector & YOLO26-L with oriented boxes, from DOTA weights; 100-epoch schedule, epoch 87 used (the best held-out
+mean average precision, mAP$_{50:95}$, epoch of chain~0, used for all chains, so fold~0's public results are not held out from this choice). Rotation up to $60^\circ$, scale 0.6--1.6. Inference at
+40-pixel letter height, 1280-pixel tiles, 25\% overlap; rotated NMS at IoU 0.8 within each tile; weighted box fusion
+at IoU 0.55 across the three images, then Gaussian soft-NMS. \\
+Crop encoder & DINOv3 ViT-S/16, 12 layers, width 384, six heads; class token plus mean of 196 patch tokens, projected
+$768\to384$ with layer normalisation. \\
+Page blocks & Four pre-LN blocks, six heads of width 64, 32-token support; pair-bias MLP $8\to64\to6$ per block;
+feed-forward $384\to1536\to384$; dropout 0.1. \\
+Reader training & 384-token windows, 192-token core, two windows per step; mask probability 0.15; auxiliary loss
+weight 0.5; AdamW, bfloat16 arithmetic, gradient-norm clip 1. Final checkpoints at 5 and 15 epochs. \\
+Crop augmentation & Rotation $\pm5^\circ$, scale 0.9--1.1; brightness gain 0.2 and bias 0.08, each multiplied by a
+draw in $[-0.5,0.5]$, plus the relief transforms above. No flips. \\
+Neural text base & Eight layers, width 384, six heads, context 192, tied embeddings; 6,000 steps of 512 sequences,
+AdamW peak $6\cdot10^{-4}$, 500 warm-up steps, cosine decay; every 200th external line held out; 80\% of sampled
+sequences start inside a line. \\
+Neural fine-tune & 100 steps; per step 64 transcript rows and 64 external sequences, losses averaged; AdamW at
+$10^{-4}$. Fold-specific transcript exclusions; all-public model for test. \\
+Final selection & Width-256 beams, eight letters per token; gap restart at 1.6 pitches; cache 0.8/0.2;
+$\omega=0.6$; $(\lambda,w,\beta,\nu)=(0.5,1,1,0.7)$. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Training objective.}
+With core tokens $C$ and the core tokens $R$ that carry an auxiliary label, the loss is
+\begin{equation}
+ \mathcal L=\frac{1}{|C|}\sum_{i\in C}-\log P_i(t_i)+\frac{0.5}{|R|}\sum_{i\in R}-\log P_i^{\mathrm{read}}(t_i^{\mathrm{read}}),
+ \label{eq:loss}
+\end{equation}
+where $t_i$ is token $i$'s label (a letter or \none{}) and $t_i^{\mathrm{read}}$ its label for the crop-only classifier
+with probabilities $P_i^{\mathrm{read}}$. Context tokens outside the core also propagate gradients through their
+crops. AdamW uses learning rates $5\cdot10^{-5}$ for the encoder and $5\cdot10^{-4}$ for the rest, weight decay 0.05,
+5\% linear warm-up and cosine decay. The 15-epoch reader uses stochastic depth 0.1 in the encoder. The neural
+character model has about 14.25 million parameters.
+
+\paragraph{Relief augmentation.}
+The virtual lights turn by up to $30^\circ$; each gradient component is scaled within $\exp(\pm0.2)$; one component
+fades in 30\% of training windows; apparent depth ranges from 0.6 to 1.3 times its original value; blur reaches one
+pixel and noise 0.02. Each crop can move by 4\% of its side, and with probability 0.15 a rectangle covering 3--12\% of
+it is flattened.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{figs/augmentation.jpg}
+\caption{\textbf{The same letter under different simulated conditions.} Three crops of public squeeze
+IG\_II2\_493\_Copy1 and four sampled training versions of each. Headings give the light rotation and depth multiplier;
+blur, noise, shifts and local damage also vary.}
+\label{fig:augmentation}
+\end{figure}
+
+\paragraph{Text preprocessing.}
+From each document we keep every Greek edition and drop translations, transliterations and lemmatised copies. In the
+EpiDoc corpora we keep what is written on the stone where an edition offers a choice (the original spelling and the
+abbreviation, not their regularised or expanded forms), keep the editors' restorations of lost text, and drop notes,
+deletions and variant readings; in the literary texts we keep the editors' corrections and expansions, and join
+consecutive verse lines in groups of 20. Gaps, line breaks and block boundaries split the text, and no context of the
+character models crosses a split. Each character is decomposed (Unicode NFD): accents and breathings are dropped, an
+iota subscript becomes an iota after its vowel, every form of sigma becomes \textSigma{}, and interpuncts become
+\code{:} in inscriptions and papyri. Digamma, koppa, sampi and stigma are dropped; other Greek signs outside the 24
+letters, such as numeral signs, split the text, as does any word in another script.
+
+\paragraph{Decontamination.}
+A 15-letter sequence of a squeeze is \emph{rare} if at most 10 external documents contain it. A rare sequence may
+be text of the squeeze's inscription (its editions, copies and quotations), but also a local formula, a rare title, a
+personal name or text of a tradition that the corpora represent poorly. The filter does not tell these apart and cuts
+them all, so it errs towards removing too much; formulae, titles and names that recur in more than 10 documents stay. An epigraphic document is removed whole if it holds at least 5 distinct rare sequences of
+a squeeze, making up at least 4\% of the sequences of the shorter of the two texts. The filter runs over nine
+corpora, three of them under NonCommercial licences that no model reads. Document frequencies are also counted over all nine corpora, so a sequence that is rare in the six corpora the models read but not over all nine stays in them: 23 occurrences (191 letters) of 10 formulaic sequences of three public squeezes, and none of a test squeeze. It removes 7 documents whole, matching 5
+public and no test squeezes (Table~\ref{tab:removed}); 2 of them are in the corpora the models read. Not all are
+editions of the squeeze's inscription: short documents pass the share rule with a few shared stretches, such as the
+two texts from Aphrodisias, of 71 and 30 letters, matched to Attic decrees. In every other
+document, each occurrence of a rare sequence is cut out and its line split there, so that neither the counts nor
+the training windows of the neural model contain it: 38,827 letters from 1,723 documents over all nine corpora (36,999 letters from 1,654 documents of the six the models read). A list naming the same
+person, or a decree repeating a clause, thus loses only the shared stretch. A final scan finds no rare sequence of
+any squeeze in the remaining text.
+
+\begin{table}[htbp]
+\centering\small
+\caption{\textbf{Documents removed whole by the decontamination.} Letters are those of the removed document; the
+share counts its rare 15-letter sequences shared with the squeeze against the sequences of the shorter of the two
+texts. The Cretan Inscriptions are under a NonCommercial licence and no model reads them.}
+\label{tab:removed}
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Public squeeze & Removed document & Letters & Rare sequences & Share \\
+\midrule
+\code{IAS\_27319} & Cretan Inscriptions, IC I 22 4 (Olous) & 3{,}659 & 30 & 5.6\% \\
+\code{IG\_II2\_354b} & IAph2007 12.638 (Aphrodisias) & 71 & 5 & 8.8\% \\
+\code{IG\_II2\_360top} & Cretan Inscriptions, FD III 2 135 V & 113 & 7 & 7.1\% \\
+\code{IG\_II2\_360top} & Cretan Inscriptions, IG II\textsuperscript{3} 1 1137 & 1{,}388 & 68 & 5.0\% \\
+\code{IG\_II2\_360top} & Cretan Inscriptions, Hierapytna decree (Papachristodoulou 2006) & 253 & 10 & 4.2\% \\
+\code{IG\_II2\_415} & IAph2007 1.503 (Aphrodisias) & 30 & 5 & 31.3\% \\
+\code{IG\_II2\_495\_Copy1} & Cretan Inscriptions, IG II\textsuperscript{3} 1 1190 & 485 & 19 & 4.0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Both thresholds were set on public squeezes only, with one measurement on the PHI Greek inscriptions~\citep{phi},
+which hold editions of most public squeezes under the IG numbers of their names. PHI's terms do not allow
+redistribution: it is read for this measurement alone, and no model contains its text. Counting documents over the
+open corpora and PHI's 173,677 records together, 91.5\% of the sequences of a public squeeze found in a record that
+cites its IG number (296 records of 149 squeezes) occur in at most 10 documents; the rest are formulae. Of the 229
+records that hold at least 5 rare sequences of their squeeze, none shares less than 4.98\% of the shorter text.
+Without PHI no sequence is held by more documents, so every sequence that is rare in this measurement is rare in the
+filter. Text that an evaluated inscription shares with more than 10 other documents stays, since it is equally
+available to a reader of any new inscription.
+
+\paragraph{Repetition on the same squeeze.}
+Names and formulae recur within an inscription even when they are rare elsewhere. A draft pass selects a reading for
+every row at $(\lambda,w,\beta)=(0.5,2,2)$. For each row, a temporary PPM-C model, the \emph{page cache}, counts the
+draft readings of the \emph{other} rows (up to four preceding letters, restarting at gaps), and the second pass uses
+$P_{\mathrm{cache}}=0.8P_{\mathrm{base}}+0.2P_{\mathrm{other\ rows}}$. A row never supplies its own cache, but a
+mistaken draft repeated elsewhere can still favour the same mistake.
+
+\paragraph{Two-sided and neural scoring.}
+A complete candidate can be judged by the letters after a doubtful character as well as before it. Forward and
+backward PPM models over the same corpora, each with its cache mixture, give, for every gap-delimited run,
+\begin{equation}
+ L(y)=\sum_i\left[\log P_{\mathrm f}(y_i\mid y_{<i})+\log P_{\mathrm b}(y_i\mid y_{>i})
+ -\log P_{\mathrm f}(y_i\mid\varnothing)\right],
+ \label{eq:twosided}
+\end{equation}
+where the context-free term prevents counting a letter's prior twice. $L$ only ranks candidates and is not
+normalised over strings. In the final choice, the forward term is also mixed with a neural character model,
+\begin{equation}
+ \log P_{\mathrm f}(a\mid c)\ \longmapsto\ \log\bigl[(1-\nu)P_{\mathrm f}(a\mid c)+\nu P_{\mathrm{neural}}(a\mid c)\bigr],
+ \label{eq:neural}
+\end{equation}
+with $\nu=0.7$. The neural model is an eight-layer transformer with a context of 192 symbols, pretrained on the
+decontaminated external text and fine-tuned on public transcript rows mixed with external text; the fine-tuning for
+a held-out fold excludes its transcripts. It reads each candidate run from a start symbol after every gap, and it
+can only choose among readings already in the visual candidate pool.
+
+\paragraph{Order of the decoding passes.}
+Decoding a squeeze takes two search passes and one choice. (1)~The \emph{draft pass} runs beam search at the five
+settings with $P_{\mathrm{base}}$ and picks each row's draft under Eq.~\eqref{eq:score} at $(0.5,2,2)$ with the
+two-sided $L$. (2)~The \emph{cache pass} fills each row's page cache from the other rows' drafts and runs beam
+search again with $P_{\mathrm{cache}}$ to give the row's final pool; a row whose other rows are all empty keeps its
+draft pool. (3)~The \emph{final choice} scores every candidate in the final pool with Eq.~\eqref{eq:score} at
+$(\lambda,w,\beta)=(0.5,1,1)$, using the two-sided $L$ over the cache mixtures with the neural forward term, and
+keeps the best.
+
+\end{document}
